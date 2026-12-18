@@ -1,0 +1,3 @@
+Templates do BANNER DE ESPERA (PNG), ex.: "AGUARDE O PRÓXIMO JOGO".
+Qualquer nome serve: aguarde.png, aguarde_2.png ...
+Recorte exato da região "banner de estado" enquanto o banner está visível.
