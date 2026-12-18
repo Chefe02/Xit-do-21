@@ -7,17 +7,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extrair files.zip
+      - name: Extrair zip
         run: |
           set -e
-          mkdir /tmp/x && unzip -q files.zip -d /tmp/x
+          Z=$(ls *.zip | head -n1)
+          mkdir /tmp/x && unzip -q "$Z" -d /tmp/x
           n=$(ls -A /tmp/x | wc -l)
           top=$(ls -A /tmp/x | head -n1)
           if [ "$n" = "1" ] && [ -d "/tmp/x/$top" ]; then src="/tmp/x/$top"; else src=/tmp/x; fi
           rsync -a --exclude='.github' "$src"/ ./
-          git rm -q files.zip
+          git rm -q "$Z"
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add -A
-          git commit -m "Extrair projeto"
+          git commit -m "Extrair projeto 2"
           git push
