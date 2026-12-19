@@ -94,9 +94,9 @@ class MainActivity : ComponentActivity() {
     private fun refreshStatus() {
         val overlay = if (Settings.canDrawOverlays(this)) "concedida" else "em falta"
         val capture = if (ScreenCaptureService.isRunning) "ativa" else "inativa"
-        val dealer = TemplateAssets.listPngs(this, TemplateAssets.DEALER_DIR).size
-        val player = TemplateAssets.listPngs(this, TemplateAssets.PLAYER_DIR).size
-        val waiting = TemplateAssets.listPngs(this, TemplateAssets.WAITING_DIR).size
+        val dealer = TemplateAssets.count(this, TemplateAssets.DEALER_DIR)
+        val player = TemplateAssets.count(this, TemplateAssets.PLAYER_DIR)
+        val waiting = TemplateAssets.count(this, TemplateAssets.WAITING_DIR)
         statusView.text = "Permissão de overlay: $overlay\n" +
             "Captura: $capture\n" +
             "Templates PNG — crupiê: $dealer · jogador: $player · espera: $waiting\n" +

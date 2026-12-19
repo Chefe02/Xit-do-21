@@ -1,3 +1,2 @@
-Templates do BANNER DE ESPERA (PNG), ex.: "AGUARDE O PRÓXIMO JOGO".
-Qualquer nome serve: aguarde.png, aguarde_2.png ...
-Recorte exato da região "banner de estado" enquanto o banner está visível.
+Templates EMBUTIDOS no APK (opcional) - banner "AGUARDE O PRÓXIMO JOGO".
+Preferível: ⚙ no selo -> alvo "Banner de espera" -> "Guardar template". Qualquer nome .png serve.

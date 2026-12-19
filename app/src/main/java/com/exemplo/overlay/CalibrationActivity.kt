@@ -9,11 +9,13 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import java.io.File
@@ -23,6 +25,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+
+private val CARD_LABELS = listOf("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 
 /**
  * Calibração das regiões (X/Y/largura/altura -> SharedPreferences) sobre o último frame do jogo,
@@ -39,6 +43,9 @@ class CalibrationActivity : ComponentActivity() {
     private lateinit var slotsField: EditText
     private lateinit var preview: ImageView
     private lateinit var info: TextView
+    private lateinit var labelSpinner: Spinner
+    private lateinit var targetSpinner: Spinner
+    private lateinit var templateInfo: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +54,7 @@ class CalibrationActivity : ComponentActivity() {
         setContentView(buildUi())
         loadFields()
         redrawPreview()
+        refreshTemplateInfo()
     }
 
     override fun onStop() {
@@ -113,6 +121,30 @@ class CalibrationActivity : ComponentActivity() {
         generalRow.addView(intervalField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         generalRow.addView(slotsField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(generalRow)
+
+        root.addView(TextView(this).apply {
+            text = "Guardar como template (a partir do frame congelado)"
+            textSize = 13f
+            setPadding(0, dp(16), 0, dp(2))
+        })
+        labelSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CalibrationActivity, android.R.layout.simple_spinner_dropdown_item, CARD_LABELS)
+        }
+        val targets = listOf("Crupiê", "Banner de espera") + (1..store.playerSlots).map { "Jogador – slot $it" }
+        targetSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CalibrationActivity, android.R.layout.simple_spinner_dropdown_item, targets)
+        }
+        val templateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        templateRow.addView(labelSpinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        templateRow.addView(targetSpinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+        root.addView(templateRow)
+        root.addView(button("Guardar template") { saveTemplate() })
+        templateInfo = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        root.addView(templateInfo)
+        root.addView(button("Apagar templates guardados") { confirmClearTemplates() })
 
         root.addView(button("Atualizar pré-visualização") { redrawPreview() })
         root.addView(button("Guardar recortes (dataset PNG)") { saveCrops() })
@@ -220,6 +252,81 @@ class CalibrationActivity : ComponentActivity() {
         store.playerSlots = readSlots()
         toast("Calibração guardada")
         finish()
+    }
+
+    // ---------------------------------------------------------------- templates
+
+    private fun refreshTemplateInfo() {
+        templateInfo.text = "Crupiê: ${TemplateAssets.userSummary(this, TemplateAssets.DEALER_DIR)}\n" +
+            "Jogador: ${TemplateAssets.userSummary(this, TemplateAssets.PLAYER_DIR)}\n" +
+            "Banner: ${TemplateAssets.userSummary(this, TemplateAssets.WAITING_DIR)}"
+    }
+
+    /** Recorta a região escolhida (com os valores atuais das caixas) e guarda o PNG como template. */
+    private fun saveTemplate() {
+        val src = frame
+        if (src == null) {
+            toast("Sem frame para recortar")
+            return
+        }
+        val label = labelSpinner.selectedItem as? String ?: return
+        val index = targetSpinner.selectedItemPosition
+        val slots = readSlots()
+
+        val region: Region
+        val dir: String
+        val fileLabel: String
+        when {
+            index <= 0 -> {
+                region = readRegion(RegionKey.DEALER)?.clampTo(src.width, src.height)
+                    ?: run { toast("Valores inválidos na região do crupiê"); return }
+                dir = TemplateAssets.DEALER_DIR
+                fileLabel = label
+            }
+            index == 1 -> {
+                region = readRegion(RegionKey.STATUS)?.clampTo(src.width, src.height)
+                    ?: run { toast("Valores inválidos no banner"); return }
+                dir = TemplateAssets.WAITING_DIR
+                fileLabel = "ESPERA"
+            }
+            else -> {
+                val full = readRegion(RegionKey.PLAYER)?.clampTo(src.width, src.height)
+                    ?: run { toast("Valores inválidos na região do jogador"); return }
+                val slotIndex = index - 2
+                if (slotIndex >= slots || full.width / slots < 4) {
+                    toast("Slot inválido para o nº de slots atual")
+                    return
+                }
+                region = full.slot(slotIndex, slots)
+                dir = TemplateAssets.PLAYER_DIR
+                fileLabel = label
+            }
+        }
+
+        val crop = Bitmap.createBitmap(src, region.x, region.y, region.width, region.height)
+        val file = try {
+            TemplateAssets.saveUserTemplate(this, dir, fileLabel, crop)
+        } finally {
+            if (crop !== src) crop.recycle()
+        }
+        if (file == null) {
+            toast("Falha ao guardar o template")
+        } else {
+            toast("Template $fileLabel guardado (${region.width}×${region.height}px). Não esqueças de guardar a calibração no fim.")
+            refreshTemplateInfo()
+        }
+    }
+
+    private fun confirmClearTemplates() {
+        android.app.AlertDialog.Builder(this)
+            .setMessage("Apagar TODOS os templates guardados no app?")
+            .setPositiveButton("Apagar") { _, _ ->
+                TemplateAssets.clearUserTemplates(this)
+                refreshTemplateInfo()
+                toast("Templates apagados")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun saveCrops() {

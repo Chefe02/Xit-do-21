@@ -45,6 +45,10 @@ Os testes unitários correm antes, mas não bloqueiam o APK.
 3. Abre o jogo. O selo aparece; arrasta-o para fora das regiões lidas (o selo também é capturado!).
 4. Sem templates o selo mostra **SEM LEITURA** — é o comportamento seguro. Segue as secções abaixo.
 
+## Atualizar o APK sem perder dados
+
+O APK debug agora usa uma chave fixa (`app/debug.keystore`), por isso atualizações instalam por cima e mantêm calibração e templates. Só a primeira vez após esta mudança exige desinstalar a versão antiga.
+
 ## Calibrar regiões
 
 1. Com o jogo visível, carrega em **⚙** no selo. O último frame do jogo é congelado e mostrado com retângulos:
@@ -56,25 +60,29 @@ Os testes unitários correm antes, mas não bloqueiam o APK.
 
 Os valores padrão são só uma estimativa; **têm de ser calibrados no teu aparelho**.
 
-## Construir os templates (obrigatório)
+## Templates (obrigatório) — tudo dentro do app, sem mover ficheiros
 
-1. Na calibração usa **Guardar recortes (dataset PNG)** em várias rondas. Os ficheiros ficam em
-   `Android/data/com.exemplo.overlay/files/crops/` (acessíveis com `adb pull`):
-   ```
-   adb pull /sdcard/Android/data/com.exemplo.overlay/files/crops ./crops
-   ```
-2. Guarda **30–50 recortes reais** da carta do crupiê e do bloco do jogador, em diferentes momentos e (se usas mais do
-   que um aparelho/resolução) em diferentes resoluções.
-3. Renomeia e copia para `app/src/main/assets/templates/`:
-   - `dealer/` – recorte exato da região do crupiê: `A.png, 2.png … 10.png, J.png, Q.png, K.png`
-     (variantes: `7_a.png`, `7_b.png`; o texto antes do primeiro `_` é a etiqueta).
-   - `player/` – recorte de **um slot**: mesmos nomes.
-   - `waiting/` – recorte do banner "AGUARDE O PRÓXIMO JOGO" (nome livre).
-4. Faz push, deixa o Actions gerar o APK novo e reinstala.
+Sem templates a leitura fica em **SEM LEITURA** (comportamento seguro).
 
-O leitor usa correlação normalizada (imagem reduzida a 24×32 em cinzento). Aceita uma carta só se a pontuação for
-≥ 0,85 **e** estiver ≥ 0,05 acima da 2.ª melhor etiqueta; senão devolve SEM LEITURA. Os limiares estão em
-`TemplateCardRegionParser.Config`.
+1. Com o jogo à vista e uma carta visível, toca em **⚙** no selo (congela o frame).
+2. Alinha as caixas (ver pré-visualização). Na secção **Guardar como template** escolhe:
+   - o **valor da carta** (A, 2…10, J, Q, K) e
+   - o **alvo**: *Crupiê*, *Banner de espera* ou *Jogador – slot N*.
+3. Toca em **Guardar template**. O PNG fica em `files/templates/{dealer,player,waiting}/` **dentro do app**
+   (nome `<etiqueta>_<tempo>.png`) e é usado logo, sem recompilar.
+4. Repete com cartas/variações diferentes (várias por valor ajudam). Para cada nova carta volta a abrir o ⚙.
+5. **Guardar e voltar ao jogo** grava as regiões. Não mudes as caixas depois de criares templates:
+   os templates foram recortados com aquela geometria exata.
+
+Convenção: ficheiro `<ETIQUETA>[_variante].png`; etiqueta = texto antes do primeiro `_`, em maiúsculas
+(`A`, `2`–`10`, `J`, `Q`, `K`; J/Q/K valem 10, A vale 1). Qualquer tamanho de PNG serve: a imagem é reduzida a
+24×32 em cinzento e comparada por correlação (aceita ≥ 0,85 e ≥ 0,05 acima da 2.ª melhor etiqueta).
+O recorte tem de ter a mesma região que será lida: crupiê = região inteira; jogador = **um slot**
+(largura da região ÷ nº de slots); banner = região inteira.
+
+Alternativa avançada: PNGs em `app/src/main/assets/templates/...` ficam embutidos no APK.
+
+**Dica:** aperta a caixa do crupiê só ao canto de cima da carta (número + naipe); discrimina melhor do que a carta toda.
 
 ## Testar com recortes reais antes de confiar
 

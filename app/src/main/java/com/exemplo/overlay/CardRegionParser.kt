@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /** Resultado da leitura de um frame. Qualquer dúvida => [Unreadable]. */
@@ -23,11 +27,17 @@ interface CardRegionParser {
     fun parse(frame: Bitmap, regions: Map<RegionKey, Region>): ParseResult
 }
 
-/** Pastas de templates em app/src/main/assets/. */
+/**
+ * Templates: (1) embutidos no APK em app/src/main/assets/templates/<dir>/ e
+ * (2) guardados no próprio app (filesDir/templates/<dir>/), criados no ecrã de calibração.
+ */
 object TemplateAssets {
     const val DEALER_DIR = "templates/dealer"
     const val PLAYER_DIR = "templates/player"
     const val WAITING_DIR = "templates/waiting"
+
+    /** Sobe sempre que os templates guardados mudam; o parser recarrega quando vê outro valor. */
+    val version = AtomicInteger(0)
 
     fun listPngs(context: Context, dir: String): List<String> =
         runCatching {
@@ -35,6 +45,41 @@ object TemplateAssets {
                 ?.filter { it.endsWith(".png", ignoreCase = true) }
                 ?.sorted()
         }.getOrNull() ?: emptyList()
+
+    fun userDir(context: Context, dir: String): File = File(context.filesDir, dir)
+
+    fun listUserPngs(context: Context, dir: String): List<File> =
+        userDir(context, dir).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".png", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+
+    fun count(context: Context, dir: String): Int =
+        listPngs(context, dir).size + listUserPngs(context, dir).size
+
+    fun userSummary(context: Context, dir: String): String {
+        val groups = listUserPngs(context, dir)
+            .groupingBy { it.name.substringBefore('_').uppercase() }
+            .eachCount()
+        if (groups.isEmpty()) return "nenhum"
+        return groups.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}×${it.value}" }
+    }
+
+    fun saveUserTemplate(context: Context, dir: String, label: String, crop: Bitmap): File? =
+        try {
+            val folder = userDir(context, dir).apply { mkdirs() }
+            val file = File(folder, "${label}_${System.currentTimeMillis()}.png")
+            FileOutputStream(file).use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            version.incrementAndGet()
+            file
+        } catch (e: IOException) {
+            null
+        }
+
+    fun clearUserTemplates(context: Context) {
+        File(context.filesDir, "templates").deleteRecursively()
+        version.incrementAndGet()
+    }
 }
 
 /** Assinatura normalizada (média 0, desvio 1) de uma imagem reduzida a cinzento. */
@@ -66,11 +111,22 @@ class TemplateCardRegionParser(
         val blackStd: Float = 3f
     )
 
-    private val dealerTemplates by lazy { loadTemplates(TemplateAssets.DEALER_DIR) }
-    private val playerTemplates by lazy { loadTemplates(TemplateAssets.PLAYER_DIR) }
-    private val waitingTemplates by lazy { loadTemplates(TemplateAssets.WAITING_DIR) }
+    private var loadedVersion = -1
+    private var dealerTemplates: List<Template> = emptyList()
+    private var playerTemplates: List<Template> = emptyList()
+    private var waitingTemplates: List<Template> = emptyList()
+
+    private fun ensureLoaded() {
+        val current = TemplateAssets.version.get()
+        if (current == loadedVersion) return
+        dealerTemplates = loadTemplates(TemplateAssets.DEALER_DIR)
+        playerTemplates = loadTemplates(TemplateAssets.PLAYER_DIR)
+        waitingTemplates = loadTemplates(TemplateAssets.WAITING_DIR)
+        loadedVersion = current
+    }
 
     override fun parse(frame: Bitmap, regions: Map<RegionKey, Region>): ParseResult {
+        ensureLoaded()
         val dealerRegion = regions[RegionKey.DEALER]
         val playerRegion = regions[RegionKey.PLAYER]
         val statusRegion = regions[RegionKey.STATUS]
@@ -183,8 +239,8 @@ class TemplateCardRegionParser(
         return Sig(norm, mean, std)
     }
 
-    private fun loadTemplates(dir: String): List<Template> =
-        TemplateAssets.listPngs(context, dir).mapNotNull { name ->
+    private fun loadTemplates(dir: String): List<Template> {
+        val fromAssets = TemplateAssets.listPngs(context, dir).mapNotNull { name ->
             runCatching {
                 context.assets.open("$dir/$name").use { stream ->
                     val bitmap = BitmapFactory.decodeStream(stream) ?: return@use null
@@ -196,6 +252,18 @@ class TemplateCardRegionParser(
                 }
             }.getOrNull()
         }
+        val fromFiles = TemplateAssets.listUserPngs(context, dir).mapNotNull { file ->
+            runCatching {
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+                try {
+                    Template(labelOf(file.name), signatureOf(bitmap))
+                } finally {
+                    bitmap.recycle()
+                }
+            }.getOrNull()
+        }
+        return fromAssets + fromFiles
+    }
 
     private fun labelOf(fileName: String): String =
         fileName.substringBeforeLast('.').substringBefore('_').uppercase()
